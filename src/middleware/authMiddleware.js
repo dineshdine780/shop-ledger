@@ -37,7 +37,7 @@ const protect = async (req, res, next) => {
       });
     }
 
-    // Use the role stored in the database, not the token alone.
+    
     req.user = {
   _id: user._id,
   userId: user._id.toString(),

@@ -158,13 +158,18 @@ const registerUser = async (req, res) => {
 };
 
 // CUSTOMER REGISTRATION — CAPTCHA + details.
+
+// CUSTOMER / OWNER REGISTRATION — automatic role detection
 const registerCustomer = async (req, res) => {
+  let createdOwnerId = null;
+
   try {
     if (!validateCaptcha(req, res)) return;
 
     const { name, phoneNumber, password } = req.body;
     const phone = normalizePhone(phoneNumber);
 
+    // Validate registration details
     if (
       typeof name !== "string" ||
       !name.trim() ||
@@ -180,6 +185,7 @@ const registerCustomer = async (req, res) => {
       });
     }
 
+    // Check whether this phone number is already registered
     if (await User.exists({ phoneNumber: phone })) {
       return res.status(409).json({
         success: false,
@@ -187,6 +193,56 @@ const registerCustomer = async (req, res) => {
       });
     }
 
+    // Check whether an unassigned shop exists for this phone number
+    const shop = await Shop.findOne({
+      mobileNumber: phone,
+      owner: null,
+    });
+
+    // If a matching shop exists, create an OWNER account
+    if (shop) {
+      const owner = await User.create({
+        name: name.trim(),
+        phoneNumber: phone,
+        password: await bcrypt.hash(password, 12),
+        role: "owner",
+        shop: shop._id,
+      });
+
+      createdOwnerId = owner._id;
+
+      // Link the shop to this owner
+      const linkedShop = await Shop.findOneAndUpdate(
+        {
+          _id: shop._id,
+          mobileNumber: phone,
+          owner: null,
+        },
+        {
+          $set: { owner: owner._id },
+        },
+        { new: true }
+      );
+
+      if (!linkedShop) {
+        await User.deleteOne({ _id: owner._id });
+        createdOwnerId = null;
+
+        return res.status(409).json({
+          success: false,
+          message:
+            "This shop is already linked to another owner.",
+        });
+      }
+
+      return res.status(201).json({
+        success: true,
+        message: "Owner account created and shop linked successfully",
+        user: publicUser(owner),
+      });
+    }
+
+    // No matching unassigned shop: create a normal CUSTOMER account
     const user = await User.create({
       name: name.trim(),
       phoneNumber: phone,
@@ -196,21 +252,43 @@ const registerCustomer = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: "Registration successful",
+      message: "Customer registration successful",
       user: publicUser(user),
     });
+
   } catch (error) {
-    console.error("Customer registration error:", error.message);
+    console.error("Registration error:", error.message);
+
+    // Clean up an owner account if shop linking failed
+    if (createdOwnerId) {
+      try {
+        const linked = await Shop.exists({
+          owner: createdOwnerId,
+        });
+
+        if (!linked) {
+          await User.deleteOne({
+            _id: createdOwnerId,
+          });
+        }
+      } catch (cleanupError) {
+        console.error(
+          "Owner cleanup error:",
+          cleanupError.message
+        );
+      }
+    }
 
     return res.status(error.code === 11000 ? 409 : 500).json({
       success: false,
       message:
         error.code === 11000
           ? "This phone number is already registered"
-          : "Could not register user",
+          : "Could not complete registration",
     });
   }
 };
+
 
 // OWNER REGISTRATION — CAPTCHA + matching unassigned shop.
 
