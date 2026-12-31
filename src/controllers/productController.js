@@ -1,6 +1,10 @@
+
 const mongoose = require("mongoose");
 const Product = require("../models/Product");
 const Shop = require("../models/Shop");
+
+const uploadImage = require("../utils/cloudinaryUpload");
+const cloudinary = require("../config/cloudinary");
 
 // GET - Owner's products from their matching shops
 const getOwnerProducts = async (req, res) => {
@@ -32,12 +36,13 @@ const getOwnerProducts = async (req, res) => {
   }
 };
 
-// POST - Create a new product
+// POST - Create a new product with optional image
 const createProduct = async (req, res) => {
+  let uploadedImage = null;
+
   try {
     const { productName, category, price, stock, shopId } = req.body;
 
-    // Validate required fields
     if (
       !productName?.trim() ||
       !category?.trim() ||
@@ -50,7 +55,6 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Validate price and stock
     if (
       !Number.isFinite(Number(price)) ||
       Number(price) < 0 ||
@@ -63,7 +67,6 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Validate shop ID
     if (!mongoose.isValidObjectId(shopId)) {
       return res.status(400).json({
         success: false,
@@ -71,7 +74,6 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Verify shop ownership
     const shop = await Shop.findOne({
       _id: shopId,
       mobileNumber: req.user.phoneNumber,
@@ -86,7 +88,6 @@ const createProduct = async (req, res) => {
 
     const normalizedProductName = productName.trim();
 
-    // Check whether the same product already exists in this shop
     const existingProduct = await Product.findOne({
       shop: shop._id,
       productName: {
@@ -105,13 +106,19 @@ const createProduct = async (req, res) => {
       });
     }
 
-    // Create product
+    // Upload image to Cloudinary if selected
+    if (req.file) {
+      uploadedImage = await uploadImage(req.file.buffer);
+    }
+
     const product = await Product.create({
       productName: normalizedProductName,
       category: category.trim(),
       price: Number(price),
       stock: stock === undefined ? 0 : Number(stock),
       shop: shop._id,
+      imageUrl: uploadedImage?.url || "",
+      imagePublicId: uploadedImage?.publicId || "",
     });
 
     return res.status(201).json({
@@ -122,6 +129,15 @@ const createProduct = async (req, res) => {
   } catch (error) {
     console.error("Create product error:", error.message);
 
+    // Remove uploaded image if product creation failed
+    if (uploadedImage?.publicId) {
+      try {
+        await cloudinary.uploader.destroy(uploadedImage.publicId);
+      } catch (cleanupError) {
+        console.error("Cloudinary cleanup error:", cleanupError.message);
+      }
+    }
+
     return res.status(500).json({
       success: false,
       message: "பொருளைச் சேர்க்க முடியவில்லை.",
@@ -129,9 +145,10 @@ const createProduct = async (req, res) => {
   }
 };
 
-
-// PUT - Update an owner's product
+// PUT - Update product with optional image replacement
 const updateProduct = async (req, res) => {
+  let uploadedImage = null;
+
   try {
     const { id } = req.params;
     const { productName, category, price, stock } = req.body;
@@ -176,6 +193,17 @@ const updateProduct = async (req, res) => {
       });
     }
 
+    // Keep old image details until new image is saved successfully
+    const oldImagePublicId = product.imagePublicId;
+
+    // Upload replacement image if selected
+    if (req.file) {
+      uploadedImage = await uploadImage(req.file.buffer);
+
+      product.imageUrl = uploadedImage.url;
+      product.imagePublicId = uploadedImage.publicId;
+    }
+
     product.productName = productName.trim();
     product.category = category.trim();
     product.price = Number(price);
@@ -186,6 +214,22 @@ const updateProduct = async (req, res) => {
 
     await product.save();
 
+    // Delete old Cloudinary image only after successful DB update
+    if (
+      uploadedImage?.publicId &&
+      oldImagePublicId &&
+      oldImagePublicId !== uploadedImage.publicId
+    ) {
+      try {
+        await cloudinary.uploader.destroy(oldImagePublicId);
+      } catch (cleanupError) {
+        console.error(
+          "Old product image cleanup error:",
+          cleanupError.message
+        );
+      }
+    }
+
     return res.status(200).json({
       success: true,
       message: "பொருள் வெற்றிகரமாகத் திருத்தப்பட்டது.",
@@ -194,6 +238,15 @@ const updateProduct = async (req, res) => {
   } catch (error) {
     console.error("Update product error:", error.message);
 
+    // Remove new upload if product update failed
+    if (uploadedImage?.publicId) {
+      try {
+        await cloudinary.uploader.destroy(uploadedImage.publicId);
+      } catch (cleanupError) {
+        console.error("Cloudinary cleanup error:", cleanupError.message);
+      }
+    }
+
     return res.status(500).json({
       success: false,
       message: "பொருளைத் திருத்த முடியவில்லை.",
@@ -201,7 +254,7 @@ const updateProduct = async (req, res) => {
   }
 };
 
-// GET - Products belonging to a selected shop (for users)
+// GET - Products belonging to a selected shop
 const getShopProducts = async (req, res) => {
   try {
     const { shopId } = req.params;
@@ -228,7 +281,9 @@ const getShopProducts = async (req, res) => {
       shop: shopId,
       stock: { $gt: 0 },
     })
-      .select("productName category price stock shop")
+      .select(
+        "productName category price stock shop imageUrl"
+      )
       .sort({ productName: 1 });
 
     return res.status(200).json({
@@ -247,7 +302,7 @@ const getShopProducts = async (req, res) => {
   }
 };
 
-// DELETE - Delete an owner's product
+// DELETE - Delete an owner's product and its Cloudinary image
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
@@ -277,7 +332,21 @@ const deleteProduct = async (req, res) => {
       });
     }
 
+    const imagePublicId = product.imagePublicId;
+
     await Product.deleteOne({ _id: product._id });
+
+    // Delete image from Cloudinary after DB deletion
+    if (imagePublicId) {
+      try {
+        await cloudinary.uploader.destroy(imagePublicId);
+      } catch (cleanupError) {
+        console.error(
+          "Product image deletion error:",
+          cleanupError.message
+        );
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -293,8 +362,6 @@ const deleteProduct = async (req, res) => {
   }
 };
 
-
-
 module.exports = {
   getOwnerProducts,
   getShopProducts,
@@ -302,3 +369,5 @@ module.exports = {
   updateProduct,
   deleteProduct,
 };
+
+

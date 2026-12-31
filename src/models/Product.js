@@ -27,6 +27,15 @@ const productSchema = new mongoose.Schema(
       default: 0,
     },
 
+    imageUrl: {
+      type: String,
+      default: "",
+    },
+
+    imagePublicId: {
+      type: String,
+      default: "",
+    },
     shop: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Shop",

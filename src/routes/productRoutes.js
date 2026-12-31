@@ -1,5 +1,8 @@
+
 const express = require("express");
 const router = express.Router();
+
+const upload = require("../middleware/upload");
 
 const {
   getOwnerProducts,
@@ -12,7 +15,7 @@ const {
 const { protect } = require("../middleware/authMiddleware");
 const { authorizeRoles } = require("../middleware/roleMiddleware");
 
-// GET - Owner's products
+
 router.get(
   "/owner",
   protect,
@@ -20,7 +23,7 @@ router.get(
   getOwnerProducts
 );
 
-// GET - Products from a selected shop for users
+
 router.get(
   "/shop/:shopId",
   protect,
@@ -28,23 +31,25 @@ router.get(
   getShopProducts
 );
 
-// POST - Add a product
+
 router.post(
   "/",
   protect,
   authorizeRoles("owner"),
+  upload.single("image"),
   createProduct
 );
 
-// PUT - Update a product
+
 router.put(
   "/:id",
   protect,
   authorizeRoles("owner"),
+  upload.single("image"),
   updateProduct
 );
 
-// DELETE - Delete a product
+
 router.delete(
   "/:id",
   protect,
