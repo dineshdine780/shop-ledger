@@ -145,7 +145,8 @@ const createProduct = async (req, res) => {
   }
 };
 
-// PUT - Update product with optional image replacement
+
+
 const updateProduct = async (req, res) => {
   let uploadedImage = null;
 
@@ -193,10 +194,10 @@ const updateProduct = async (req, res) => {
       });
     }
 
-    // Keep old image details until new image is saved successfully
+   
     const oldImagePublicId = product.imagePublicId;
 
-    // Upload replacement image if selected
+    
     if (req.file) {
       uploadedImage = await uploadImage(req.file.buffer);
 
@@ -214,7 +215,7 @@ const updateProduct = async (req, res) => {
 
     await product.save();
 
-    // Delete old Cloudinary image only after successful DB update
+    
     if (
       uploadedImage?.publicId &&
       oldImagePublicId &&
@@ -238,7 +239,7 @@ const updateProduct = async (req, res) => {
   } catch (error) {
     console.error("Update product error:", error.message);
 
-    // Remove new upload if product update failed
+    
     if (uploadedImage?.publicId) {
       try {
         await cloudinary.uploader.destroy(uploadedImage.publicId);
@@ -254,7 +255,7 @@ const updateProduct = async (req, res) => {
   }
 };
 
-// GET - Products belonging to a selected shop
+
 const getShopProducts = async (req, res) => {
   try {
     const { shopId } = req.params;
@@ -302,7 +303,7 @@ const getShopProducts = async (req, res) => {
   }
 };
 
-// DELETE - Delete an owner's product and its Cloudinary image
+
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
@@ -336,7 +337,7 @@ const deleteProduct = async (req, res) => {
 
     await Product.deleteOne({ _id: product._id });
 
-    // Delete image from Cloudinary after DB deletion
+    
     if (imagePublicId) {
       try {
         await cloudinary.uploader.destroy(imagePublicId);
@@ -351,7 +352,7 @@ const deleteProduct = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "பொருள் வெற்றிகரமாக நீக்கப்பட்டது.",
-    });
+    }); 
   } catch (error) {
     console.error("Delete product error:", error.message);
 

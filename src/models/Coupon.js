@@ -140,3 +140,4 @@ couponSchema.pre("validate", function () {
 });
 
 module.exports = mongoose.model("Coupon", couponSchema);
+
